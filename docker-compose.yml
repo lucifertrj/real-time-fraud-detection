@@ -6,6 +6,14 @@ services:
       - "6334:6334"
     volumes:
       - qdrant_storage:/qdrant/storage
+    # The qdrant image ships no curl/wget and /bin/sh is dash (no /dev/tcp),
+    # so probe /readyz over a raw bash TCP socket via the exec CMD form.
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/6333; printf 'GET /readyz HTTP/1.0\r\n\r\n' >&3; grep -q '200 OK' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
   kafka:
     image: apache/kafka:3.8.0
@@ -25,6 +33,14 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+    # Ask the broker for its API versions; succeeds only once it is accepting
+    # client connections. The call takes a few seconds, so keep timeout wide.
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-broker-api-versions.sh", "--bootstrap-server", "localhost:9092"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
 
   jobmanager:
     build:
@@ -33,11 +49,21 @@ services:
     image: flink-qdrant:1.20
     platform: linux/amd64
     depends_on:
-      - kafka
-      - qdrant
+      kafka:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
     ports:
       - "8081:8081"
     command: jobmanager
+    # REST overview is served as soon as the JobManager is up, independent of
+    # whether a job is submitted or any TaskManager has registered yet.
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8081/overview"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
     volumes:
       - ./flink:/opt/flink/usrlib
       - flink_checkpoints:/opt/flink/checkpoints
@@ -59,7 +85,8 @@ services:
     image: flink-qdrant:1.20
     platform: linux/amd64
     depends_on:
-      - jobmanager
+      jobmanager:
+        condition: service_healthy
     command: taskmanager
     scale: 1
     volumes:
@@ -84,7 +111,8 @@ services:
       dockerfile: Dockerfile.pyservice
     image: flink-qdrant-pyservice:latest
     depends_on:
-      - kafka
+      kafka:
+        condition: service_healthy
     command: python scripts/scheduled_producer.py
     volumes:
       - ./data:/data
@@ -92,7 +120,7 @@ services:
       KAFKA_BOOTSTRAP: kafka:19092
       DATA_CSV: /data/creditcard.csv
       SEED_ROWS: "170000"
-      TXN_PER_SEC: "5"
+      TXN_PER_SEC: "50"
       ANOMALY_CONFIG_PATH: /data/anomaly_config.json
 
   results-sink:
@@ -101,7 +129,8 @@ services:
       dockerfile: Dockerfile.pyservice
     image: flink-qdrant-pyservice:latest
     depends_on:
-      - kafka
+      kafka:
+        condition: service_healthy
     command: python scripts/results_sink.py
     volumes:
       - ./data:/data

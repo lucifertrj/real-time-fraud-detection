@@ -1,0 +1,18 @@
+[project]
+name = "flink-qdrant-fraud"
+version = "0.1.0"
+description = "Real-time credit-card fraud detection with Apache Flink + Qdrant"
+requires-python = ">=3.11"
+# Host-side tooling only: seeding/calibration, Kafka topic setup, and the
+# Streamlit UI. The Flink image and the pyservice image pin their own deps
+# inline in their Dockerfiles and do not read this file.
+dependencies = [
+    "qdrant-client==1.12.1",
+    "kafka-python==2.0.2",
+    "pandas==2.2.3",
+    "streamlit==1.40.2",
+]
+
+# No [build-system] on purpose: this project is a dependency set plus scripts,
+# not a distributable package, so uv manages the environment without building
+# or installing the project itself.
