@@ -1,0 +1,6 @@
+FROM python:3.11-slim
+
+RUN pip install --no-cache-dir kafka-python==2.0.2 pandas==2.2.3 requests==2.32.3
+
+WORKDIR /app
+COPY scripts/ /app/scripts/

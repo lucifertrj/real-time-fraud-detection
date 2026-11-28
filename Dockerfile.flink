@@ -1,0 +1,20 @@
+FROM flink:1.20.0-scala_2.12-java11
+
+USER root
+
+RUN apt-get update -y && \
+    apt-get install -y python3 python3-pip && \
+    ln -sf /usr/bin/python3 /usr/bin/python && \
+    rm -rf /var/lib/apt/lists/*
+
+RUN pip3 install --no-cache-dir \
+    apache-flink==1.20.0 \
+    qdrant-client==1.12.1
+
+RUN wget -q -O /opt/flink/lib/flink-sql-connector-kafka-3.3.0-1.20.jar \
+    https://repo1.maven.org/maven2/org/apache/flink/flink-sql-connector-kafka/3.3.0-1.20/flink-sql-connector-kafka-3.3.0-1.20.jar
+
+# Checkpoint dir must be writable by the flink user (the JobManager/TaskManager
+# run as `flink`, not root). Creating it here with flink ownership means a fresh
+# named volume inherits that ownership on first mount.
+RUN mkdir -p /opt/flink/checkpoints && chown -R flink:flink /opt/flink/checkpoints
